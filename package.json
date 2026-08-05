@@ -7,6 +7,7 @@
     "lint": "eslint",
     "check-lint": "lint [0-9]*.js",
     "dev": "nodemon --exec babel-node --presets @babel/preset-env",
+    "start-server": "nodemon --exec babel-node --presets @babel/preset-env server.js",
     "test": "mocha --require @babel/register --exit"
   },
   "dependencies": {
