@@ -8,28 +8,119 @@ import redisClient from '../utils/redis.mjs';
 const VALID_TYPES = ['folder', 'file', 'image'];
 
 class FilesController {
-  static async postUpload(req, res) {
+  static async retrieveUser(req, res) {
     const token = req.headers['x-token'];
     if (!token) {
-      return res.status(401).json({ error: 'Unauthorized' });
+      res.status(401).json({ error: 'Unauthorized' });
+      return null;
     }
 
     const key = `auth_${token}`;
-    let userId;
     try {
-      userId = await redisClient.get(key);
+      const userId = await redisClient.get(key);
       if (!userId) {
-        return res.status(401).json({ error: 'Unauthorized' });
+        res.status(401).json({ error: 'Unauthorized' });
+        return null;
       }
 
       const user = await dbClient.db.collection('users').findOne({
         _id: new mongodb.ObjectId(userId),
       });
       if (!user) {
-        return res.status(401).json({ error: 'Unauthorized' });
+        res.status(401).json({ error: 'Unauthorized' });
+        return null;
       }
+
+      return userId;
+    } catch (err) {
+      res.status(500).json({ error: err.message || err.toString() });
+      return null;
+    }
+  }
+
+  static formatFileDocument(file) {
+    return {
+      id: file._id.toString(),
+      userId: file.userId.toString(),
+      name: file.name,
+      type: file.type,
+      isPublic: file.isPublic,
+      parentId: file.parentId === '0' ? 0 : file.parentId.toString(),
+    };
+  }
+
+  static parseParentId(parentId) {
+    if (parentId === undefined || parentId === null) {
+      return '0';
+    }
+    if (parentId === 0 || parentId === '0') {
+      return '0';
+    }
+    try {
+      return new mongodb.ObjectId(parentId);
+    } catch (err) {
+      return null;
+    }
+  }
+
+  static async getShow(req, res) {
+    const userId = await FilesController.retrieveUser(req, res);
+    if (!userId) {
+      return null;
+    }
+
+    try {
+      const file = await dbClient.db.collection('files').findOne({
+        _id: new mongodb.ObjectId(req.params.id),
+        userId: new mongodb.ObjectId(userId),
+      });
+      if (!file) {
+        return res.status(404).json({ error: 'Not found' });
+      }
+
+      return res.status(200).json(FilesController.formatFileDocument(file));
+    } catch (err) {
+      return res.status(404).json({ error: 'Not found' });
+    }
+  }
+
+  static async getIndex(req, res) {
+    const userId = await FilesController.retrieveUser(req, res);
+    if (!userId) {
+      return null;
+    }
+
+    const parentId = FilesController.parseParentId(req.query.parentId);
+    if (parentId === null) {
+      return res.status(200).json([]);
+    }
+
+    const page = req.query.page ? parseInt(req.query.page, 10) : 0;
+
+    try {
+      const files = await dbClient.db.collection('files').aggregate([
+        {
+          $match: {
+            userId: new mongodb.ObjectId(userId),
+            parentId,
+          },
+        },
+        { $skip: page * 20 },
+        { $limit: 20 },
+      ]).toArray();
+
+      return res.status(200).json(
+        files.map((file) => FilesController.formatFileDocument(file)),
+      );
     } catch (err) {
       return res.status(500).json({ error: err.message || err.toString() });
+    }
+  }
+
+  static async postUpload(req, res) {
+    const userId = await FilesController.retrieveUser(req, res);
+    if (!userId) {
+      return null;
     }
 
     const { name, type, data } = req.body;
