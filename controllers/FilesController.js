@@ -84,6 +84,40 @@ class FilesController {
     }
   }
 
+  static async updateIsPublic(req, res, isPublic) {
+    const userId = await FilesController.retrieveUser(req, res);
+    if (!userId) {
+      return null;
+    }
+
+    try {
+      const result = await dbClient.db.collection('files').findOneAndUpdate(
+        {
+          _id: new mongodb.ObjectId(req.params.id),
+          userId: new mongodb.ObjectId(userId),
+        },
+        { $set: { isPublic } },
+        { returnOriginal: false },
+      );
+
+      if (!result.value) {
+        return res.status(404).json({ error: 'Not found' });
+      }
+
+      return res.status(200).json(FilesController.formatFileDocument(result.value));
+    } catch (err) {
+      return res.status(404).json({ error: 'Not found' });
+    }
+  }
+
+  static async putPublish(req, res) {
+    return FilesController.updateIsPublic(req, res, true);
+  }
+
+  static async putUnpublish(req, res) {
+    return FilesController.updateIsPublic(req, res, false);
+  }
+
   static async getIndex(req, res) {
     const userId = await FilesController.retrieveUser(req, res);
     if (!userId) {
