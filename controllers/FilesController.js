@@ -1,6 +1,7 @@
 import { v4 as uuidv4 } from 'uuid';
 import fs from 'fs';
 import path from 'path';
+import mime from 'mime-types';
 import mongodb from 'mongodb';
 import dbClient from '../utils/db.mjs';
 import redisClient from '../utils/redis.mjs';
@@ -34,6 +35,32 @@ class FilesController {
       return userId;
     } catch (err) {
       res.status(500).json({ error: err.message || err.toString() });
+      return null;
+    }
+  }
+
+  static async getUserIdFromToken(req) {
+    const token = req.headers['x-token'];
+    if (!token) {
+      return null;
+    }
+
+    const key = `auth_${token}`;
+    try {
+      const userId = await redisClient.get(key);
+      if (!userId) {
+        return null;
+      }
+
+      const user = await dbClient.db.collection('users').findOne({
+        _id: new mongodb.ObjectId(userId),
+      });
+      if (!user) {
+        return null;
+      }
+
+      return userId;
+    } catch (err) {
       return null;
     }
   }
@@ -116,6 +143,40 @@ class FilesController {
 
   static async putUnpublish(req, res) {
     return FilesController.updateIsPublic(req, res, false);
+  }
+
+  static async getFile(req, res) {
+    try {
+      const file = await dbClient.db.collection('files').findOne({
+        _id: new mongodb.ObjectId(req.params.id),
+      });
+      if (!file) {
+        return res.status(404).json({ error: 'Not found' });
+      }
+
+      if (!file.isPublic) {
+        const userId = await FilesController.getUserIdFromToken(req);
+        if (!userId || userId !== file.userId.toString()) {
+          return res.status(404).json({ error: 'Not found' });
+        }
+      }
+
+      if (file.type === 'folder') {
+        return res.status(400).json({ error: "A folder doesn't have content" });
+      }
+
+      if (!file.localPath || !fs.existsSync(file.localPath)) {
+        return res.status(404).json({ error: 'Not found' });
+      }
+
+      const mimeType = mime.contentType(file.name) || 'text/plain; charset=utf-8';
+      const fileContent = fs.readFileSync(file.localPath);
+
+      res.setHeader('Content-Type', mimeType);
+      return res.status(200).send(fileContent);
+    } catch (err) {
+      return res.status(404).json({ error: 'Not found' });
+    }
   }
 
   static async getIndex(req, res) {
