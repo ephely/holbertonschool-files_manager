@@ -3,8 +3,8 @@ import fs from 'fs';
 import path from 'path';
 import mime from 'mime-types';
 import mongodb from 'mongodb';
-import dbClient from '../utils/db.mjs';
-import redisClient from '../utils/redis.mjs';
+import dbClient from '../utils/db';
+import redisClient from '../utils/redis';
 
 const VALID_TYPES = ['folder', 'file', 'image'];
 
